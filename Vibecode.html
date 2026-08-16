@@ -1,0 +1,1596 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>太阳系手势驾驶舱 · Solar System</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0; padding: 0; overflow: hidden;
+            background-color: #000;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: #eee;
+        }
+        #canvas-container {
+            position: absolute; top: 0; left: 0;
+            width: 100%; height: 100%; z-index: 1;
+        }
+        #input-video { display: none; }
+
+        #ui-layer {
+            position: absolute; top: 20px; left: 20px; z-index: 10;
+            color: rgba(255,255,255,0.9);
+            pointer-events: none; user-select: none;
+            max-width: 360px;
+        }
+        h1 {
+            margin: 0; font-size: 1.4rem; letter-spacing: 2px;
+            text-shadow: 0 0 10px rgba(255,166,0,0.8);
+            background: linear-gradient(90deg, #ffd27a, #ff8a3c);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        .instruction {
+            margin-top: 10px; font-size: 0.78rem; line-height: 1.6;
+            background: rgba(0,0,0,0.55);
+            padding: 10px 14px; border-radius: 8px;
+            border-left: 3px solid #ffaa00;
+            backdrop-filter: blur(4px);
+        }
+        .instruction b { color: #ffd27a; }
+        .instruction .two { color: #9ad8ff; }
+
+        .status {
+            margin-top: 5px; font-weight: bold; color: #00ffcc;
+            text-shadow: 0 0 8px rgba(0,255,204,0.5);
+            min-height: 20px;
+        }
+
+        .gesture-panel {
+            margin-top: 10px;
+            background: rgba(0,20,30,0.55);
+            border: 1px solid rgba(0,255,204,0.25);
+            border-radius: 8px;
+            padding: 8px 12px; font-size: 0.75rem; line-height: 1.7;
+            pointer-events: none;
+        }
+        .gesture-panel .g  { color: #ffd27a; font-weight: bold; }
+        .gesture-panel .g2 { color: #9ad8ff; font-weight: bold; }
+
+        #loading {
+            position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            color: white; font-size: 20px; z-index: 30;
+            text-align: center; pointer-events: none;
+            text-shadow: 0 0 14px rgba(255,166,0,0.8);
+        }
+
+        #webcam-preview {
+            position: absolute; bottom: 20px; right: 20px;
+            width: 200px; height: 145px; z-index: 10;
+            border: 2px solid rgba(255,166,0,0.5);
+            border-radius: 8px; opacity: 0.85;
+            transform: scaleX(-1); background: #000;
+        }
+
+        #audio-controls {
+            position: absolute; top: 20px; right: 230px; z-index: 10;
+            display: flex; gap: 8px; pointer-events: auto;
+        }
+        .ctrl-btn {
+            background: rgba(0,0,0,0.6);
+            border: 1px solid rgba(255,166,0,0.5);
+            color: #ffd27a;
+            padding: 6px 12px;
+            font-family: inherit; font-size: 0.72rem; letter-spacing: 1px;
+            border-radius: 6px; cursor: pointer; text-transform: uppercase;
+            transition: all .2s ease;
+        }
+        .ctrl-btn:hover { background: rgba(255,166,0,0.15); box-shadow: 0 0 14px rgba(255,166,0,0.4); }
+        .ctrl-btn.on { background: rgba(255,166,0,0.25); box-shadow: 0 0 14px rgba(255,166,0,0.6); }
+
+        .volume-control {
+            display: flex; align-items: center; gap: 6px;
+            background: rgba(0,0,0,0.6);
+            border: 1px solid rgba(255,166,0,0.5);
+            border-radius: 6px; padding: 4px 10px;
+        }
+        .volume-control .vol-icon { color: #ffd27a; font-size: 0.8rem; }
+        .volume-control input[type=range] {
+            -webkit-appearance: none; appearance: none;
+            width: 80px; height: 4px; border-radius: 2px;
+            background: rgba(255,166,0,0.2); outline: none; cursor: pointer;
+        }
+        .volume-control input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none; appearance: none;
+            width: 12px; height: 12px; border-radius: 50%;
+            background: #ffd27a; box-shadow: 0 0 8px rgba(255,166,0,0.6); cursor: pointer;
+        }
+        .volume-control input[type=range]::-moz-range-thumb {
+            width: 12px; height: 12px; border-radius: 50%; border: none;
+            background: #ffd27a; box-shadow: 0 0 8px rgba(255,166,0,0.6); cursor: pointer;
+        }
+
+        #start-overlay {
+            position: fixed; inset: 0; z-index: 100;
+            background: radial-gradient(ellipse at center, rgba(30,15,0,0.6), #000 75%);
+            display: flex; align-items: center; justify-content: center;
+            pointer-events: auto; transition: opacity .6s ease;
+        }
+        #start-overlay.hide { opacity: 0; pointer-events: none; }
+        .start-box {
+            max-width: 560px; padding: 30px 40px;
+            border: 1px solid rgba(255,166,0,0.5); border-radius: 10px;
+            background: rgba(0,0,0,0.65); backdrop-filter: blur(8px);
+            text-align: center;
+        }
+        .start-box h2 {
+            margin: 0 0 10px; font-size: 1.5rem; letter-spacing: 3px;
+            color: #ffd27a; text-shadow: 0 0 14px rgba(255,166,0,0.8);
+        }
+        .start-box p { margin: 6px 0; color: #e0d6bf; line-height: 1.7; font-size: 0.85rem; }
+        .start-box .gesture-list {
+            text-align: left; margin: 14px auto 0;
+            display: grid; grid-template-columns: 1fr 1fr;
+            gap: 6px 16px; font-size: 0.8rem;
+        }
+        .start-box .gesture-list b { color: #ffd27a; }
+        .start-box .btn {
+            margin-top: 16px; background: transparent;
+            border: 1px solid #ffd27a; color: #ffd27a;
+            padding: 10px 24px;
+            font-family: inherit; letter-spacing: 3px; font-size: 0.9rem;
+            cursor: pointer; border-radius: 4px; transition: all .25s ease;
+        }
+        .start-box .btn:hover { background: rgba(255,166,0,0.15); box-shadow: 0 0 22px rgba(255,166,0,0.6); }
+    </style>
+
+    <!-- MediaPipe 依赖 -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+</head>
+<body>
+    <div id="loading">正在启动神经连接...<br><span style="font-size:13px; opacity:0.7">请允许摄像头权限</span></div>
+
+    <div id="ui-layer">
+        <h1>太阳系 · 手势驾驶舱</h1>
+        <div class="instruction">
+            <b>单手</b>：<br>
+            👋 手掌移动 → 相机旋转<br>
+            ✊ 握拳 + 拉远 → 相机远离<br>
+            ✋ 张开 + 推近 → 相机靠近<br>
+            🤏 拇指食指捏合 → 精准缩放<br>
+            👌 OK 手势 → 太阳脉冲<br>
+            ✌️ 剪刀手 → 太阳变色<br>
+            👍 点赞 → 相机回正<br>
+            <br>
+            <span class="two"><b>双手</b>：</span><br>
+            👏 双手鼓掌 → 爆发特效<br>
+            🤲 V型展开 → 双环爆发<br>
+            🙏 双手合十 → 对称聚焦<br>
+            双手高低 → 轨道加速<br>
+            双手张开 → 星系缩放
+        </div>
+        <div id="gesture-status" class="status">等待手势...</div>
+        <div class="gesture-panel">
+            <div>左手: <span class="g2" id="hand-l">—</span></div>
+            <div>右手: <span class="g2" id="hand-r">—</span></div>
+            <div>系统: <span class="g" id="hand-dual">待机</span></div>
+        </div>
+    </div>
+
+    <div id="audio-controls">
+        <button class="ctrl-btn" id="btn-bgm">🔊 BGM 开</button>
+        <button class="ctrl-btn" id="btn-sfx">🔔 音效 开</button>
+        <div class="volume-control">
+            <span class="vol-icon">🎵</span>
+            <input type="range" id="vol-slider" min="0" max="100" value="50">
+        </div>
+    </div>
+
+    <div id="start-overlay">
+        <div class="start-box">
+            <h2>SOLAR SYSTEM</h2>
+            <p>欢迎来到太阳系驾驶舱。请允许摄像头权限，<br>用双手探索八大行星的轨道运行。</p>
+            <div class="gesture-list">
+                <div>👋 开掌移动 → 旋转</div>
+                <div>✊ 握拳后拉 → 远离</div>
+                <div>✋ 开掌前推 → 靠近</div>
+                <div>🤏 捏合手势 → 缩放</div>
+                <div>👌 OK 手势 → 太阳脉冲</div>
+                <div>✌️ 剪刀手 → 太阳变色</div>
+                <div>👍 点赞 → 回正</div>
+                <div>👏 双手鼓掌 → 爆发</div>
+                <div>🤲 V型展开 → 双环</div>
+                <div>🙏 双手合十 → 聚焦</div>
+                <div>🔄 双手高低 → 加速</div>
+            </div>
+            <button class="btn" id="btn-engage">ENGAGE</button>
+        </div>
+    </div>
+
+    <video id="input-video"></video>
+    <canvas id="webcam-preview"></canvas>
+    <div id="canvas-container"></div>
+
+    <script type="module">
+    import * as THREE from 'three';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+    /* ============================================================
+     * CONFIG
+     * ============================================================ */
+    const CONFIG = {
+        particleCount: 8000,       // 太阳粒子数
+        starCount: 2000,
+        minDistance: 200,
+        maxDistance: 1400,
+        defaultDistance: 600,
+        rotationSpeedMultiplier: 0.06
+    };
+
+    // 太阳系行星数据（视觉缩放值，非真实比例）
+    const PLANETS = [
+        { name: '水星',   dist: 70,  size: 2.5,  speed: 1.60, color: 0xa8826a, tilt: 0.03 },
+        { name: '金星',   dist: 100, size: 4.2,  speed: 1.17, color: 0xe8b87a, tilt: 3.10 },
+        { name: '地球',   dist: 140, size: 4.8,  speed: 1.00, color: 0x4a90d9, tilt: 0.41 },
+        { name: '火星',   dist: 180, size: 3.5,  speed: 0.80, color: 0xc1583e, tilt: 0.44 },
+        { name: '木星',   dist: 250, size: 12,   speed: 0.43, color: 0xd8a878, tilt: 0.05 },
+        { name: '土星',   dist: 320, size: 10,   speed: 0.32, color: 0xe8d090, tilt: 0.47, hasRing: true },
+        { name: '天王星', dist: 380, size: 6.5,  speed: 0.23, color: 0x7fd8e8, tilt: 1.71 },
+        { name: '海王星', dist: 430, size: 6.5,  speed: 0.18, color: 0x4060e8, tilt: 0.49 }
+    ];
+
+    const SUN_COLORS = [0xff8a00, 0x00ffcc, 0xff3c9a, 0xb066ff];
+
+    /* ============================================================
+     * GLOBALS
+     * ============================================================ */
+    let scene, threeCamera, renderer, composer;
+    let sunSystem, starSystem, nebulaSystem;
+    let starFarSystem, meteorSystem;
+    let sunMat;
+    let planetObjects = [];    // 行星 Mesh + 轨道数据
+    let time = 0;
+    let pulseLevel = 0;
+    let burstLevel = 0;
+    let currentPalette = 0;
+
+    const cameraState = {
+        radius: CONFIG.defaultDistance,
+        theta: Math.PI / 2,
+        phi: 0,
+        targetRadius: CONFIG.defaultDistance,
+        yawIntent: 0,      // -1..1
+        pitchIntent: 0,    // -1..1
+        isFist: false,
+        isOpen: false,
+        gesture: 'IDLE',   // IDLE | PALM | FIST | OK | PEACE | THUMB | ...
+        gesturePrev: 'IDLE',
+        handRotation: 0
+    };
+
+    // Audio state
+    const audioState = {
+        ctx: null, bgmStarted: false,
+        sfxEnabled: true, bgmEnabled: true,
+        volume: 0.5, bgmAudio: null
+    };
+
+    // UI refs
+    const statusEl = document.getElementById('gesture-status');
+    const loadingEl = document.getElementById('loading');
+    const handL = document.getElementById('hand-l');
+    const handR = document.getElementById('hand-r');
+    const handDual = document.getElementById('hand-dual');
+    const btnBgm = document.getElementById('btn-bgm');
+    const btnSfx = document.getElementById('btn-sfx');
+    const btnEngage = document.getElementById('btn-engage');
+    const volSlider = document.getElementById('vol-slider');
+    const startOverlay = document.getElementById('start-overlay');
+    const previewCanvas = document.getElementById('webcam-preview');
+    const previewCtx = previewCanvas.getContext('2d');
+
+    /* ============================================================
+     * AUDIO SYSTEM (bum.mp3 BGM + gesture SFX via WebAudio)
+     * ============================================================ */
+    function initAudio(){
+        if(audioState.ctx) return;
+        try{
+            audioState.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        }catch(e){ console.warn('WebAudio unsupported', e); return; }
+    }
+
+    function resumeAudio(){
+        initAudio();
+        if(audioState.ctx && audioState.ctx.state === 'suspended'){
+            audioState.ctx.resume();
+        }
+    }
+
+    // 播放同级目录下的 bum.mp3 背景音乐
+    function startBGM(){
+        if(audioState.bgmStarted) return;
+        audioState.bgmStarted = true;
+        if(!audioState.bgmAudio){
+            audioState.bgmAudio = new Audio('bum.mp3');
+            audioState.bgmAudio.loop = true;
+        }
+        audioState.bgmAudio.volume = audioState.volume;
+        audioState.bgmAudio.play().catch(e => console.warn('BGM播放失败:', e));
+    }
+
+    function stopBGM(){
+        if(!audioState.bgmStarted) return;
+        if(audioState.bgmAudio){
+            audioState.bgmAudio.pause();
+        }
+        audioState.bgmStarted = false;
+    }
+
+    // Gesture SFX
+    function playSfx(type){
+        if(!audioState.sfxEnabled || !audioState.ctx) return;
+        const ctx = audioState.ctx;
+        const now = ctx.currentTime;
+
+        if(type === 'PULSE'){
+            // Deep impact pulse
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(180, now);
+            osc.frequency.exponentialRampToValueAtTime(60, now + 0.6);
+            g.gain.setValueAtTime(0.0001, now);
+            g.gain.exponentialRampToValueAtTime(0.35, now + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + 0.7);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.75);
+        } else if(type === 'BURST'){
+            // Noise burst + rising tone
+            const bufferSize = ctx.sampleRate * 0.6;
+            const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for(let i=0;i<bufferSize;i++){
+                data[i] = (Math.random()*2-1) * (1 - i/bufferSize);
+            }
+            const src = ctx.createBufferSource();
+            src.buffer = buffer;
+            const ng = ctx.createGain();
+            ng.gain.setValueAtTime(0.5, now);
+            ng.gain.exponentialRampToValueAtTime(0.0001, now+0.5);
+            const hp = ctx.createBiquadFilter();
+            hp.type = 'highpass'; hp.frequency.value = 800;
+            src.connect(hp); hp.connect(ng); ng.connect(ctx.destination);
+            src.start(now); src.stop(now+0.6);
+
+            const osc = ctx.createOscillator();
+            const og = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(220, now);
+            osc.frequency.exponentialRampToValueAtTime(1200, now+0.5);
+            og.gain.setValueAtTime(0.0001, now);
+            og.gain.exponentialRampToValueAtTime(0.3, now+0.03);
+            og.gain.exponentialRampToValueAtTime(0.0001, now+0.8);
+            osc.connect(og); og.connect(ctx.destination);
+            osc.start(now); osc.stop(now+0.85);
+        } else if(type === 'OK'){
+            // Three ascending beeps
+            [523, 659, 784].forEach((f,i)=>{
+                const o = ctx.createOscillator();
+                const g = ctx.createGain();
+                o.type='sine'; o.frequency.value = f;
+                g.gain.setValueAtTime(0.0001, now + i*0.08);
+                g.gain.exponentialRampToValueAtTime(0.25, now + i*0.08 + 0.02);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + i*0.08 + 0.2);
+                o.connect(g); g.connect(ctx.destination);
+                o.start(now+i*0.08); o.stop(now+i*0.08+0.25);
+            });
+        } else if(type === 'COLOR'){
+            // Whoosh
+            const o = ctx.createOscillator();
+            const g = ctx.createGain();
+            o.type='triangle';
+            o.frequency.setValueAtTime(200, now);
+            o.frequency.exponentialRampToValueAtTime(1400, now+0.35);
+            g.gain.setValueAtTime(0.0001, now);
+            g.gain.exponentialRampToValueAtTime(0.18, now+0.02);
+            g.gain.exponentialRampToValueAtTime(0.0001, now+0.4);
+            o.connect(g); g.connect(ctx.destination);
+            o.start(now); o.stop(now+0.45);
+        } else if(type === 'THUMB'){
+            // Soft chime
+            const notes = [659, 988];
+            notes.forEach((f,i)=>{
+                const o = ctx.createOscillator();
+                const g = ctx.createGain();
+                o.type='sine'; o.frequency.value = f;
+                g.gain.setValueAtTime(0.0001, now + i*0.1);
+                g.gain.exponentialRampToValueAtTime(0.22, now + i*0.1 + 0.02);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + i*0.1 + 0.6);
+                o.connect(g); g.connect(ctx.destination);
+                o.start(now+i*0.1); o.stop(now+i*0.1+0.7);
+            });
+        } else if(type === 'FOCUS'){
+            // Deep descending hum
+            const o = ctx.createOscillator();
+            const g = ctx.createGain();
+            o.type='sine';
+            o.frequency.setValueAtTime(440, now);
+            o.frequency.exponentialRampToValueAtTime(110, now+0.8);
+            g.gain.setValueAtTime(0.0001, now);
+            g.gain.exponentialRampToValueAtTime(0.2, now+0.03);
+            g.gain.exponentialRampToValueAtTime(0.0001, now+0.9);
+            o.connect(g); g.connect(ctx.destination);
+            o.start(now); o.stop(now+1.0);
+        } else if(type === 'ZOOM_IN'){
+            const o = ctx.createOscillator();
+            const g = ctx.createGain();
+            o.type='triangle';
+            o.frequency.setValueAtTime(300, now);
+            o.frequency.exponentialRampToValueAtTime(900, now+0.35);
+            g.gain.setValueAtTime(0.0001, now);
+            g.gain.exponentialRampToValueAtTime(0.1, now+0.02);
+            g.gain.exponentialRampToValueAtTime(0.0001, now+0.4);
+            o.connect(g); g.connect(ctx.destination);
+            o.start(now); o.stop(now+0.45);
+        } else if(type === 'ZOOM_OUT'){
+            const o = ctx.createOscillator();
+            const g = ctx.createGain();
+            o.type='triangle';
+            o.frequency.setValueAtTime(800, now);
+            o.frequency.exponentialRampToValueAtTime(180, now+0.4);
+            g.gain.setValueAtTime(0.0001, now);
+            g.gain.exponentialRampToValueAtTime(0.1, now+0.02);
+            g.gain.exponentialRampToValueAtTime(0.0001, now+0.45);
+            o.connect(g); g.connect(ctx.destination);
+            o.start(now); o.stop(now+0.5);
+        } else if(type === 'PINCH_ZOOM'){
+            // Tense, squeezing whoosh
+            const o = ctx.createOscillator();
+            const g = ctx.createGain();
+            o.type='sawtooth';
+            o.frequency.setValueAtTime(800, now);
+            o.frequency.exponentialRampToValueAtTime(200, now+0.4);
+            g.gain.setValueAtTime(0.0001, now);
+            g.gain.exponentialRampToValueAtTime(0.22, now+0.03);
+            g.gain.exponentialRampToValueAtTime(0.0001, now+0.45);
+            const lp = ctx.createBiquadFilter();
+            lp.type='lowpass'; lp.frequency.value=1500;
+            o.connect(lp); lp.connect(g); g.connect(ctx.destination);
+            o.start(now); o.stop(now+0.5);
+        } else if(type === 'V_BURST'){
+            // Dual ring burst: descending sweep + sparkle
+            const o = ctx.createOscillator();
+            const g = ctx.createGain();
+            o.type='sawtooth';
+            o.frequency.setValueAtTime(1200, now);
+            o.frequency.exponentialRampToValueAtTime(150, now+0.8);
+            g.gain.setValueAtTime(0.0001, now);
+            g.gain.exponentialRampToValueAtTime(0.28, now+0.04);
+            g.gain.exponentialRampToValueAtTime(0.0001, now+0.9);
+            o.connect(g); g.connect(ctx.destination);
+            o.start(now); o.stop(now+1.0);
+            // sparkle
+            [1318, 1568, 1760].forEach((f,i)=>{
+                const s = ctx.createOscillator();
+                const sg = ctx.createGain();
+                s.type='sine'; s.frequency.value=f;
+                sg.gain.setValueAtTime(0.0001, now+i*0.08);
+                sg.gain.exponentialRampToValueAtTime(0.15, now+i*0.08+0.02);
+                sg.gain.exponentialRampToValueAtTime(0.0001, now+i*0.08+0.4);
+                s.connect(sg); sg.connect(ctx.destination);
+                s.start(now+i*0.08); s.stop(now+i*0.08+0.5);
+            });
+        } else if(type === 'PRAYER_ROTATE'){
+            // Rotational hum: slow sine with tremolo
+            const o = ctx.createOscillator();
+            const g = ctx.createGain();
+            o.type='sine'; o.frequency.value=110;
+            const trem = ctx.createOscillator();
+            trem.frequency.value = 5;
+            const tg = ctx.createGain();
+            tg.gain.value = 0.08;
+            trem.connect(tg); tg.connect(g.gain);
+            g.gain.setValueAtTime(0.0001, now);
+            g.gain.exponentialRampToValueAtTime(0.25, now+0.05);
+            g.gain.exponentialRampToValueAtTime(0.0001, now+1.2);
+            o.connect(g); g.connect(ctx.destination);
+            o.start(now); trem.start(now);
+            o.stop(now+1.3); trem.stop(now+1.3);
+        } else if(type === 'SINGULARITY'){
+            // Deep implosion
+            const bufferSize = ctx.sampleRate * 1.2;
+            const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for(let i=0;i<bufferSize;i++){
+                const env = (1 - i/bufferSize);
+                data[i] = (Math.random()*2-1) * env * env;
+            }
+            const src = ctx.createBufferSource();
+            src.buffer = buffer;
+            const ng = ctx.createGain();
+            ng.gain.setValueAtTime(0.6, now);
+            ng.gain.exponentialRampToValueAtTime(0.0001, now+1.2);
+            const lp = ctx.createBiquadFilter();
+            lp.type='lowpass';
+            lp.frequency.setValueAtTime(2000, now);
+            lp.frequency.exponentialRampToValueAtTime(80, now+1.0);
+            src.connect(lp); lp.connect(ng); ng.connect(ctx.destination);
+            src.start(now); src.stop(now+1.2);
+            const o = ctx.createOscillator();
+            const g = ctx.createGain();
+            o.type='sine';
+            o.frequency.setValueAtTime(80, now);
+            o.frequency.exponentialRampToValueAtTime(25, now+1.0);
+            g.gain.setValueAtTime(0.0001, now);
+            g.gain.exponentialRampToValueAtTime(0.4, now+0.05);
+            g.gain.exponentialRampToValueAtTime(0.0001, now+1.1);
+            o.connect(g); g.connect(ctx.destination);
+            o.start(now); o.stop(now+1.2);
+        } else if(type === 'ERROR'){
+            const o = ctx.createOscillator();
+            const g = ctx.createGain();
+            o.type='square';
+            o.frequency.value = 220;
+            g.gain.setValueAtTime(0.0001, now);
+            g.gain.exponentialRampToValueAtTime(0.08, now+0.02);
+            g.gain.exponentialRampToValueAtTime(0.0001, now+0.25);
+            o.connect(g); g.connect(ctx.destination);
+            o.start(now); o.stop(now+0.3);
+        }
+    }
+
+    /* ============================================================
+     * SHADER: Planet (noise-based living surface)
+     * ============================================================ */
+    const PLANET_VERT = `
+    uniform float uTime;
+    uniform float uNoiseAmp;
+    uniform float uNoiseFreq;
+    uniform float uSize;
+    uniform float uBrightness;
+    uniform float uPulse;
+    uniform float uBurst;
+    uniform float uSpin;
+    attribute float aSeed;
+    varying float vSeed;
+    varying float vNoise;
+    varying vec3 vNormal;
+
+    // Simplex 3D noise
+    vec3 mod289(vec3 x){ return x - floor(x * (1.0/289.0)) * 289.0; }
+    vec4 mod289(vec4 x){ return x - floor(x * (1.0/289.0)) * 289.0; }
+    vec4 permute(vec4 x){ return mod289(((x*34.0)+1.0)*x); }
+    vec4 taylorInvSqrt(vec4 r){ return 1.79284291400159 - 0.85373472095314 * r; }
+    float snoise(vec3 v){
+      const vec2 C = vec2(1.0/6.0, 1.0/3.0);
+      const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+      vec3 i  = floor(v + dot(v, C.yyy));
+      vec3 x0 = v - i + dot(i, C.xxx);
+      vec3 g = step(x0.yzx, x0.xyz);
+      vec3 l = 1.0 - g;
+      vec3 i1 = min(g.xyz, l.zxy);
+      vec3 i2 = max(g.xyz, l.zxy);
+      vec3 x1 = x0 - i1 + C.xxx;
+      vec3 x2 = x0 - i2 + C.yyy;
+      vec3 x3 = x0 - D.yyy;
+      i = mod289(i);
+      vec4 p = permute( permute( permute(
+                 i.z + vec4(0.0, i1.z, i2.z, 1.0 ))
+               + i.y + vec4(0.0, i1.y, i2.y, 1.0 ))
+               + i.x + vec4(0.0, i1.x, i2.x, 1.0 ));
+      float n_ = 0.142857142857;
+      vec3 ns = n_ * D.wyz - D.xzx;
+      vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
+      vec4 x_ = floor(j * ns.z);
+      vec4 y_ = floor(j - 7.0 * x_);
+      vec4 x = x_ *ns.x + ns.yyyy;
+      vec4 y = y_ *ns.x + ns.yyyy;
+      vec4 h = 1.0 - abs(x) - abs(y);
+      vec4 b0 = vec4(x.xy, y.xy);
+      vec4 b1 = vec4(x.zw, y.zw);
+      vec4 s0 = floor(b0)*2.0 + 1.0;
+      vec4 s1 = floor(b1)*2.0 + 1.0;
+      vec4 sh = -step(h, vec4(0.0));
+      vec4 a0 = b0.xzyw + s0.xzyw*sh.xxyy;
+      vec4 a1 = b1.xzyw + s1.xzyw*sh.zzww;
+      vec3 p0 = vec3(a0.xy, h.x);
+      vec3 p1 = vec3(a0.zw, h.y);
+      vec3 p2 = vec3(a1.xy, h.z);
+      vec3 p3 = vec3(a1.zw, h.w);
+      vec4 norm = taylorInvSqrt(vec4(dot(p0,p0), dot(p1,p1), dot(p2,p2), dot(p3,p3)));
+      p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;
+      vec4 m = max(0.6 - vec4(dot(x0,x0), dot(x1,x1), dot(x2,x2), dot(x3,x3)), 0.0);
+      m = m * m;
+      return 42.0 * dot(m*m, vec4(dot(p0,x0), dot(p1,x1), dot(p2,x2), dot(p3,x3)));
+    }
+
+    void main(){
+      vSeed = aSeed;
+      vec3 pos = position;
+      // Slow self-rotation around Y axis
+      float ca = cos(uSpin), sa = sin(uSpin);
+      pos = vec3(ca*pos.x + sa*pos.z, pos.y, -sa*pos.x + ca*pos.z);
+      vNormal = normalize(pos);
+      // Two-layer noise for richer surface
+      float n1 = snoise(pos * uNoiseFreq + vec3(uTime*0.15, uTime*0.1, -uTime*0.12));
+      float n2 = snoise(pos * uNoiseFreq * 2.3 + vec3(-uTime*0.2, uTime*0.18, uTime*0.1));
+      float n = n1 * 0.7 + n2 * 0.3;
+      vNoise = n;
+      float breathing = sin(uTime * 0.4 + aSeed * 6.2831) * 0.6 + 0.4;
+      float displacement = n * uNoiseAmp + uPulse * 3.5 + uBurst * 8.0 + breathing * 0.4;
+      pos += normalize(pos) * displacement;
+      vec4 mv = modelViewMatrix * vec4(pos, 1.0);
+      gl_Position = projectionMatrix * mv;
+      float sz = uSize * (1.0 + 0.5 * aSeed) * (1.0 + uPulse * 1.5 + uBurst * 2.5) * uBrightness * (0.85 + breathing * 0.3);
+      gl_PointSize = sz * (260.0 / -mv.z);
+    }
+    `;
+
+    const PLANET_FRAG = `
+    precision highp float;
+    uniform vec3 uCoreColor;
+    uniform float uGlowK;
+    uniform float uTime;
+    varying float vSeed;
+    varying float vNoise;
+    varying vec3 vNormal;
+    void main(){
+      vec2 c = gl_PointCoord - 0.5;
+      float r = length(c);
+      if(r > 0.5) discard;
+      float g = exp(-uGlowK * r * r);
+      float edge = smoothstep(0.5, 0.0, r);
+      // Two-tone plasma: hot core + cooler edge + noise shimmer
+      vec3 hot = uCoreColor * 1.35;
+      vec3 cool = uCoreColor * 0.5;
+      vec3 col = mix(cool, hot, vSeed);
+      // Add plasma shimmer using noise
+      col += vec3(0.15, 0.08, -0.03) * vNoise;
+      col += 0.05 * vec3(0.9, 0.7, 1.0) * sin(uTime * 2.0 + vSeed * 10.0);
+      gl_FragColor = vec4(col * g, g * edge);
+    }
+    `;
+
+    /* ============================================================
+     * THREE INIT
+     * ============================================================ */
+    function initThree(){
+        const container = document.getElementById('canvas-container');
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x000000);
+
+        threeCamera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 1, 3000);
+        threeCamera.position.set(0, 0, CONFIG.defaultDistance);
+
+        renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        container.appendChild(renderer.domElement);
+
+        const renderScene = new RenderPass(scene, threeCamera);
+        const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.5, 0.4, 0.85);
+        bloomPass.threshold = 0;
+        bloomPass.strength = 2.2;
+        bloomPass.radius = 0.5;
+        composer = new EffectComposer(renderer);
+        composer.addPass(renderScene);
+        composer.addPass(bloomPass);
+
+        createStarfield();
+        createNebula();
+        createMeteors();
+        createSolarSystem();
+
+        window.addEventListener('resize', onWindowResize);
+    }
+
+    function createStarfield(){
+        // Near stars (brighter, slightly affected)
+        const geo = new THREE.BufferGeometry();
+        const pos = new Float32Array(CONFIG.starCount * 3);
+        const seed = new Float32Array(CONFIG.starCount);
+        for(let i=0;i<CONFIG.starCount;i++){
+            const r = 500 + Math.random() * 400;
+            const u = Math.random(), v = Math.random();
+            const th = 2 * Math.PI * u;
+            const ph = Math.acos(2*v - 1);
+            pos[i*3]   = r * Math.sin(ph) * Math.cos(th);
+            pos[i*3+1] = r * Math.sin(ph) * Math.sin(th);
+            pos[i*3+2] = r * Math.cos(ph);
+            seed[i] = Math.random();
+        }
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+
+        const mat = new THREE.ShaderMaterial({
+            uniforms: {
+                uTime: {value:0},
+                uSize: {value: 1.4},
+                uBrightness: {value: 1.0}
+            },
+            vertexShader: `
+                attribute float aSeed;
+                varying float vSeed;
+                uniform float uSize;
+                uniform float uTime;
+                void main(){
+                    vSeed = aSeed;
+                    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+                    gl_Position = projectionMatrix * mv;
+                    float twinkle = 0.55 + 0.45 * sin(uTime * 2.2 + aSeed * 12.0);
+                    gl_PointSize = uSize * (1.0 + aSeed * 1.5) * twinkle * (320.0 / -mv.z);
+                }
+            `,
+            fragmentShader: `
+                precision highp float;
+                varying float vSeed;
+                void main(){
+                    vec2 c = gl_PointCoord - 0.5;
+                    float r = length(c);
+                    if(r > 0.5) discard;
+                    float g = exp(-3.2 * r * r);
+                    vec3 col = mix(vec3(0.9,0.95,1.0), vec3(1.0,0.9,0.7), vSeed);
+                    gl_FragColor = vec4(col * g, g);
+                }
+            `,
+            transparent: true, depthWrite: false,
+            blending: THREE.AdditiveBlending
+        });
+        starSystem = new THREE.Points(geo, mat);
+        scene.add(starSystem);
+
+        // Far stars (very distant, tiny, slower twinkle)
+        const FAR_COUNT = 4000;
+        const farGeo = new THREE.BufferGeometry();
+        const farPos = new Float32Array(FAR_COUNT * 3);
+        const farSeed = new Float32Array(FAR_COUNT);
+        for(let i=0;i<FAR_COUNT;i++){
+            const r = 1400 + Math.random() * 1200;
+            const u = Math.random(), v = Math.random();
+            const th = 2 * Math.PI * u;
+            const ph = Math.acos(2*v - 1);
+            farPos[i*3]   = r * Math.sin(ph) * Math.cos(th);
+            farPos[i*3+1] = r * Math.sin(ph) * Math.sin(th);
+            farPos[i*3+2] = r * Math.cos(ph);
+            farSeed[i] = Math.random();
+        }
+        farGeo.setAttribute('position', new THREE.BufferAttribute(farPos, 3));
+        farGeo.setAttribute('aSeed', new THREE.BufferAttribute(farSeed, 1));
+        const farMat = new THREE.ShaderMaterial({
+            uniforms: { uTime: {value:0} },
+            vertexShader: `
+                attribute float aSeed;
+                varying float vSeed;
+                uniform float uTime;
+                void main(){
+                    vSeed = aSeed;
+                    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+                    gl_Position = projectionMatrix * mv;
+                    float tw = 0.6 + 0.4 * sin(uTime * 0.8 + aSeed * 8.0);
+                    gl_PointSize = 0.8 * (1.0 + aSeed) * tw * (500.0 / -mv.z);
+                }
+            `,
+            fragmentShader: `
+                precision highp float;
+                varying float vSeed;
+                void main(){
+                    vec2 c = gl_PointCoord - 0.5;
+                    float r = length(c);
+                    if(r > 0.5) discard;
+                    float g = exp(-3.5 * r * r);
+                    vec3 col = mix(vec3(0.75,0.82,1.0), vec3(1.0,0.95,0.85), vSeed);
+                    gl_FragColor = vec4(col * g, g * 0.9);
+                }
+            `,
+            transparent: true, depthWrite: false,
+            blending: THREE.AdditiveBlending
+        });
+        starFarSystem = new THREE.Points(farGeo, farMat);
+        scene.add(starFarSystem);
+    }
+
+    function createMeteors(){
+        // 5-8 meteors cycling in from top
+        const N = 30;
+        const geo = new THREE.BufferGeometry();
+        const pos = new Float32Array(N * 3);
+        const seed = new Float32Array(N);
+        const life = new Float32Array(N);
+        for(let i=0;i<N;i++){
+            pos[i*3] = 0; pos[i*3+1] = 0; pos[i*3+2] = 0;
+            seed[i] = Math.random();
+            life[i] = Math.random();
+        }
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+        geo.setAttribute('aLife', new THREE.BufferAttribute(life, 1));
+
+        const mat = new THREE.ShaderMaterial({
+            uniforms: { uTime: {value:0} },
+            vertexShader: `
+                attribute float aSeed;
+                attribute float aLife;
+                varying float vSeed;
+                varying float vLife;
+                uniform float uTime;
+                void main(){
+                    vSeed = aSeed;
+                    vLife = aLife;
+                    float t = fract(aLife + uTime * 0.04 * (0.5 + aSeed));
+                    float sx = (aSeed - 0.5) * 800.0;
+                    float x = sx + sin(t * 3.14159) * 40.0;
+                    float y = 600.0 - t * 900.0 + cos(t * 3.14159) * 20.0;
+                    float z = -200.0 + t * 300.0;
+                    vec3 p = vec3(x, y, z);
+                    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+                    gl_Position = projectionMatrix * mv;
+                    float fade = smoothstep(0.0, 0.1, t) * (1.0 - smoothstep(0.85, 1.0, t));
+                    gl_PointSize = (3.0 + aSeed * 2.0) * fade * (260.0 / -mv.z);
+                }
+            `,
+            fragmentShader: `
+                precision highp float;
+                varying float vSeed;
+                varying float vLife;
+                void main(){
+                    vec2 c = gl_PointCoord - 0.5;
+                    float r = length(c);
+                    if(r > 0.5) discard;
+                    float g = exp(-4.0 * r * r);
+                    vec3 col = mix(vec3(0.7,0.85,1.0), vec3(1.0,0.9,0.6), vSeed);
+                    gl_FragColor = vec4(col * g, g);
+                }
+            `,
+            transparent: true, depthWrite: false,
+            blending: THREE.AdditiveBlending
+        });
+        meteorSystem = new THREE.Points(geo, mat);
+        scene.add(meteorSystem);
+    }
+
+    function createNebula(){
+        // Multi-layer nebula with distinct colors
+        const makeLayer = (colors, size, z, x, opacity, rotSpeed) => {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256; canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            // Multiple merged radial gradients
+            for(let k=0;k<colors.length;k++){
+                const g = ctx.createRadialGradient(
+                    128 + (Math.random()-0.5)*80, 128 + (Math.random()-0.5)*80, 0,
+                    128 + (Math.random()-0.5)*80, 128 + (Math.random()-0.5)*80, 130
+                );
+                g.addColorStop(0, `rgba(${colors[k]},0.4)`);
+                g.addColorStop(0.4, `rgba(${colors[k]},0.12)`);
+                g.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = g;
+                ctx.fillRect(0,0,256,256);
+            }
+            const tex = new THREE.CanvasTexture(canvas);
+            const mat = new THREE.MeshBasicMaterial({
+                map: tex, transparent: true, depthWrite: false,
+                blending: THREE.AdditiveBlending, opacity: opacity,
+                color: 0xffffff
+            });
+            const geo = new THREE.PlaneGeometry(size, size);
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.position.set(x, 0, z);
+            mesh.userData.rotSpeed = rotSpeed;
+            return mesh;
+        };
+
+        // Back layer - massive purple-red nebula
+        const l1 = makeLayer(
+            ['255,80,30', '180,40,120', '255,140,60', '100,50,180'],
+            3200, -1600, 0, 0.45, 0.008
+        );
+        // Middle layer - blue-teal
+        const l2 = makeLayer(
+            ['60,100,220', '40,180,220', '100,140,255'],
+            2400, -1100, 300, 0.38, -0.012
+        );
+        // Front-right layer - gold/amber
+        const l3 = makeLayer(
+            ['255,140,40', '255,200,80', '255,100,30'],
+            1800, -800, -400, 0.3, 0.015
+        );
+        // Far left layer - cool violet
+        const l4 = makeLayer(
+            ['150,50,200', '80,30,180', '200,100,255'],
+            2000, -2000, -600, 0.4, -0.006
+        );
+
+        nebulaSystem = new THREE.Group();
+        nebulaSystem.add(l1);
+        nebulaSystem.add(l2);
+        nebulaSystem.add(l3);
+        nebulaSystem.add(l4);
+        scene.add(nebulaSystem);
+    }
+
+    function createSolarSystem(){
+        // === 太阳：粒子球（保留发光审美） ===
+        const sunGeo = new THREE.BufferGeometry();
+        const N = CONFIG.particleCount;
+        const pos = new Float32Array(N*3);
+        const seed = new Float32Array(N);
+        const R = 18;
+        for(let i=0;i<N;i++){
+            const phi = Math.acos(1 - 2*(i+0.5)/N);
+            const theta = Math.PI * (1 + Math.sqrt(5)) * i;
+            const r = R * (0.88 + 0.12*Math.random());
+            pos[i*3]   = r * Math.sin(phi) * Math.cos(theta);
+            pos[i*3+1] = r * Math.sin(phi) * Math.sin(theta);
+            pos[i*3+2] = r * Math.cos(phi);
+            seed[i] = Math.random();
+        }
+        sunGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        sunGeo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+
+        sunMat = new THREE.ShaderMaterial({
+            uniforms: {
+                uTime: {value:0},
+                uNoiseAmp: {value: 1.5},
+                uNoiseFreq: {value: 0.6},
+                uSize: {value: 3.0},
+                uBrightness: {value: 1.3},
+                uCoreColor: {value: new THREE.Color(SUN_COLORS[0])},
+                uGlowK: {value: 3.0},
+                uPulse: {value: 0},
+                uBurst: {value: 0},
+                uSpin: {value: 0}
+            },
+            vertexShader: PLANET_VERT,
+            fragmentShader: PLANET_FRAG,
+            transparent: true, depthWrite: false,
+            blending: THREE.AdditiveBlending
+        });
+        sunSystem = new THREE.Points(sunGeo, sunMat);
+        scene.add(sunSystem);
+
+        // === 发光精灵纹理（用于行星光晕） ===
+        const glowCanvas = document.createElement('canvas');
+        glowCanvas.width = glowCanvas.height = 128;
+        const gctx = glowCanvas.getContext('2d');
+        const ggrad = gctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+        ggrad.addColorStop(0, 'rgba(255,255,255,1)');
+        ggrad.addColorStop(0.2, 'rgba(255,255,255,0.4)');
+        ggrad.addColorStop(0.5, 'rgba(255,255,255,0.08)');
+        ggrad.addColorStop(1, 'rgba(255,255,255,0)');
+        gctx.fillStyle = ggrad;
+        gctx.fillRect(0, 0, 128, 128);
+        const glowTex = new THREE.CanvasTexture(glowCanvas);
+
+        // === 行星 + 轨道线 ===
+        PLANETS.forEach((p) => {
+            // 轨道线
+            const orbitPts = [];
+            const segs = 128;
+            for(let j=0; j<=segs; j++){
+                const a = (j/segs) * Math.PI * 2;
+                orbitPts.push(new THREE.Vector3(
+                    Math.cos(a) * p.dist, 0, Math.sin(a) * p.dist
+                ));
+            }
+            const orbitGeo = new THREE.BufferGeometry().setFromPoints(orbitPts);
+            const orbitMat = new THREE.LineBasicMaterial({
+                color: 0xffffff, transparent: true, opacity: 0.1
+            });
+            scene.add(new THREE.Line(orbitGeo, orbitMat));
+
+            // 行星 Mesh（自发光，不受光照影响）
+            const planetGeo = new THREE.SphereGeometry(p.size, 32, 32);
+            const pMat = new THREE.MeshBasicMaterial({ color: p.color });
+            const mesh = new THREE.Mesh(planetGeo, pMat);
+            mesh.rotation.z = p.tilt;
+
+            // 发光精灵（光晕效果）
+            const spriteMat = new THREE.SpriteMaterial({
+                map: glowTex,
+                color: p.color,
+                transparent: true,
+                opacity: 0.35,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            const sprite = new THREE.Sprite(spriteMat);
+            sprite.scale.set(p.size * 4, p.size * 4, 1);
+            mesh.add(sprite);
+
+            // 土星环
+            if(p.hasRing){
+                const ringGeo = new THREE.RingGeometry(p.size * 1.4, p.size * 2.3, 64);
+                const ringMat = new THREE.MeshBasicMaterial({
+                    color: 0xe8d090,
+                    side: THREE.DoubleSide,
+                    transparent: true,
+                    opacity: 0.45
+                });
+                const ring = new THREE.Mesh(ringGeo, ringMat);
+                ring.rotation.x = Math.PI / 2 - 0.3;
+                mesh.add(ring);
+            }
+
+            scene.add(mesh);
+            planetObjects.push({
+                mesh,
+                data: p,
+                angle: Math.random() * Math.PI * 2
+            });
+        });
+    }
+
+    function applyPalette(idx){
+        currentPalette = idx % SUN_COLORS.length;
+        if(sunMat) sunMat.uniforms.uCoreColor.value.setHex(SUN_COLORS[currentPalette]);
+    }
+
+    function onWindowResize(){
+        threeCamera.aspect = window.innerWidth / window.innerHeight;
+        threeCamera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        composer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    /* ============================================================
+     * CAMERA UPDATE (gesture-driven)
+     * ============================================================ */
+    function updateCamera(){
+        // Apply yaw/pitch intent with damping
+        cameraState.phi   += cameraState.yawIntent   * 0.5;
+        cameraState.theta += cameraState.pitchIntent * 0.4;
+        cameraState.theta = Math.max(0.3, Math.min(Math.PI - 0.3, cameraState.theta));
+
+        // Auto drift when idle
+        if(!cameraState.isFist && !cameraState.isOpen && Math.abs(cameraState.handRotation) < 0.08){
+            cameraState.phi -= 0.0015;
+        }
+
+        // Zoom dynamics
+        const g = cameraState.gesture;
+        if(g === 'FIST'){
+            cameraState.targetRadius = CONFIG.maxDistance;
+        } else if(g === 'OPEN_PUSH'){
+            cameraState.targetRadius = CONFIG.minDistance * 1.3;
+        } else if(g === 'THUMB'){
+            cameraState.targetRadius = CONFIG.defaultDistance;
+        }
+
+        // Zoom lerp toward target (ease)
+        const lerpFactor = g === 'FIST' ? 0.045 : (g === 'OPEN_PUSH' ? 0.055 : 0.02);
+        cameraState.radius += (cameraState.targetRadius - cameraState.radius) * lerpFactor;
+
+        cameraState.radius = Math.max(CONFIG.minDistance, Math.min(CONFIG.maxDistance, cameraState.radius));
+
+        const r = cameraState.radius;
+        const th = cameraState.theta;
+        const ph = cameraState.phi;
+        threeCamera.position.x = r * Math.sin(th) * Math.sin(ph);
+        threeCamera.position.y = r * Math.cos(th);
+        threeCamera.position.z = r * Math.sin(th) * Math.cos(ph);
+        threeCamera.lookAt(0, 0, 0);
+    }
+
+    /* ============================================================
+     * ANIMATE
+     * ============================================================ */
+    function animate(){
+        requestAnimationFrame(animate);
+        const dt = 1/60;
+        time += dt;
+
+        // Decay pulse / burst
+        pulseLevel  *= 0.94;
+        burstLevel  *= 0.92;
+
+        // 太阳粒子更新
+        sunMat.uniforms.uTime.value = time;
+        sunMat.uniforms.uPulse.value = pulseLevel;
+        sunMat.uniforms.uBurst.value = burstLevel;
+        sunMat.uniforms.uBrightness.value = 1.3 + pulseLevel * 0.6 + burstLevel * 1.4;
+        sunMat.uniforms.uSize.value = 3.0 + pulseLevel * 2.0 + burstLevel * 4.5;
+        const spinSpeed = cameraState.gesture === 'PRAYER_ROTATE' ? 0.08 : 0.015;
+        sunMat.uniforms.uSpin.value += spinSpeed * (1 + burstLevel * 2.0);
+
+        // 行星轨道运动（公转 + 自转）
+        const orbitBoost = cameraState.gesture === 'PRAYER_ROTATE' ? 3.0 : 1.0;
+        planetObjects.forEach(p => {
+            p.angle += p.data.speed * 0.005 * orbitBoost;
+            p.mesh.position.x = Math.cos(p.angle) * p.data.dist;
+            p.mesh.position.z = Math.sin(p.angle) * p.data.dist;
+            p.mesh.rotation.y += 0.01;
+        });
+
+        if(starSystem && starSystem.material.uniforms){
+            starSystem.material.uniforms.uTime.value = time;
+        }
+        if(starFarSystem && starFarSystem.material.uniforms){
+            starFarSystem.material.uniforms.uTime.value = time;
+        }
+        if(meteorSystem && meteorSystem.material.uniforms){
+            meteorSystem.material.uniforms.uTime.value = time;
+        }
+
+        // Rotate each nebula layer with different speeds
+        if(nebulaSystem){
+            nebulaSystem.children.forEach((child) => {
+                child.rotation.z += child.userData.rotSpeed || 0;
+            });
+        }
+
+        updateCamera();
+        composer.render();
+    }
+
+    /* ============================================================
+     * GESTURE CLASSIFICATION
+     * ============================================================ */
+    function classifyHand(landmarks){
+        const wrist = landmarks[0];
+        const mcps = [5,9,13,17];
+        const tips = [8,12,16,20];
+        const pips = [6,10,14,18];
+
+        const dist = (a,b) => Math.hypot(a.x-b.x, a.y-b.y, a.z-b.z);
+        const palmSize = dist(wrist, landmarks[9]) || 0.1;
+
+        // Which fingers extended
+        let extended = [];
+        for(let i=0;i<4;i++){
+            const tipD = dist(landmarks[tips[i]], wrist);
+            const pipD = dist(landmarks[pips[i]], wrist);
+            extended.push(tipD > pipD * 1.08);
+        }
+        // thumb
+        const thumbExt = dist(landmarks[4], wrist) > dist(landmarks[3], wrist) * 1.08;
+
+        const extCount = extended.filter(Boolean).length + (thumbExt?1:0);
+
+        // Landmark geometry for specific gestures
+        const tipIdx = [8,12,16,20];
+        const ipIdx  = [6,10,14,18];
+        const p2 = landmarks[2];  // thumb IP
+        const p4 = landmarks[4];  // thumb tip
+
+        // Distance from thumb tip to index tip (for OK / Pinch)
+        const thumbIndexTipDist = dist(landmarks[4], landmarks[8]) / palmSize;
+        const thumbIndexMcpDist = dist(landmarks[4], landmarks[5]) / palmSize;
+
+        // Pinch: thumb tip very close to index tip, other fingers can be anything
+        // (This overrides other gesture labels when clear pinch is detected)
+        const isPinch = thumbIndexTipDist < 0.28;
+
+        // Gesture rules
+        let gesture = 'FIST';
+        if(extCount >= 4) gesture = 'OPEN';
+        else if(extCount <= 1) gesture = 'FIST';
+
+        // OK: thumb tip close to index tip, other 3 fingers extended
+        if(thumbIndexTipDist < 0.35 && extended[1] && extended[2] && extended[3] && !isPinch){
+            gesture = 'OK';
+        }
+        // Peace: index+middle extended, ring+pinky folded
+        if(extended[0] && extended[1] && !extended[2] && !extended[3]){
+            gesture = 'PEACE';
+        }
+        // ThumbsUp: only thumb extended
+        if(thumbExt && !extended[0] && !extended[1] && !extended[2] && !extended[3]){
+            if(p4.y < wrist.y - 0.1){
+                gesture = 'THUMB';
+            }
+        }
+        // Pinch: thumb+index tips close (overrides OPEN/FIST/PEACE)
+        if(isPinch){
+            // If thumb+index pinch and middle+ring+pinky are curled, it's pinch-zoom
+            gesture = 'PINCH';
+        }
+
+        // Center & size
+        let cx=0, cy=0;
+        mcps.forEach(i=>{ cx+=landmarks[i].x; cy+=landmarks[i].y; });
+        cx /= mcps.length; cy /= mcps.length;
+
+        return {
+            gesture,
+            center: {x:cx, y:cy},
+            size: palmSize,
+            thumbIndexDist: thumbIndexTipDist
+        };
+    }
+
+    // Classify two-hand interaction
+    function classifyDual(h1, h2){
+        if(!h1 || !h2) return '—';
+        const dx = h1.center.x - h2.center.x;
+        const dy = h1.center.y - h2.center.y;
+        const dist = Math.hypot(dx, dy);
+        const angle = Math.atan2(dy, dx) * 180 / Math.PI; // degrees
+
+        // V-SPREAD: both hands open, far apart horizontally forming a V angle (shallow)
+        if(h1.gesture === 'OPEN' && h2.gesture === 'OPEN' && dist > 0.55 && Math.abs(angle) < 45){
+            return 'V_SPREAD';
+        }
+        // Clap: both hands open, close together horizontally
+        if(h1.gesture === 'OPEN' && h2.gesture === 'OPEN' && dist < 0.35 && Math.abs(dy) < 0.2){
+            return 'CLAP';
+        }
+        // Prayer: both hands close together vertically-ish (one above other), any gestures
+        if(dist < 0.3 && (h1.gesture === 'FIST' || h2.gesture === 'FIST' || h1.gesture === 'OPEN')){
+            return 'PRAYER';
+        }
+        // Rotate: both hands separated vertically with moderate distance (hands at different heights)
+        if(dist > 0.4 && Math.abs(angle) > 50 && Math.abs(angle) < 130){
+            return 'ROTATE';
+        }
+        // Two hands open far apart → zoom
+        if(h1.gesture === 'OPEN' && h2.gesture === 'OPEN' && dist > 0.6){
+            return 'DUAL_OPEN';
+        }
+        return 'DUAL';
+    }
+
+    /* ============================================================
+     * MEDIAPIPE INTEGRATION
+     * ============================================================ */
+    const handLeftState = { gesture: '—', center: null, size: 0, history: [], _emaSize: 0, stable: '—' };
+    const handRightState = { gesture: '—', center: null, size: 0, history: [], _emaSize: 0, stable: '—' };
+
+    // Gesture hold buffer: need N matching frames to commit
+    const GESTURE_HOLD_N = 4;
+    const pendingGesture = { L: null, R: null, countL: 0, countR: 0 };
+
+    function onResults(results){
+        previewCtx.save();
+        previewCtx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+        previewCtx.drawImage(results.image, 0, 0, previewCanvas.width, previewCanvas.height);
+
+        const hands = results.multiHandLandmarks || [];
+        const handedness = results.multiHandedness || [];
+
+        let left = null, right = null;
+        for(let i=0;i<hands.length;i++){
+            const lm = hands[i];
+            const h = handedness[i];
+            const label = h ? (h.label === 'Left' ? 'L' : 'R') : (i===0?'L':'R');
+            const classified = classifyHand(lm);
+            const target = classified.gesture;
+            const stateObj = label === 'L' ? handLeftState : handRightState;
+            const pending = label === 'L' ? pendingGesture : null;
+
+            // Gesture debounce: require N consecutive frames of same target before committing
+            if(target === stateObj.stable){
+                // already stable
+            } else {
+                // accumulate
+                if(pending){
+                    if(pending.L === target) pending.countL++;
+                    else { pending.L = target; pending.countL = 1; }
+                    if(pending.countL >= GESTURE_HOLD_N){
+                        stateObj.stable = target;
+                        pending.countL = 0; pending.L = null;
+                    }
+                } else {
+                    // right hand
+                    if(pendingGesture.R === target) pendingGesture.countR++;
+                    else { pendingGesture.R = target; pendingGesture.countR = 1; }
+                    if(pendingGesture.countR >= GESTURE_HOLD_N){
+                        stateObj.stable = target;
+                        pendingGesture.countR = 0; pendingGesture.R = null;
+                    }
+                }
+            }
+            const committed = stateObj.stable;
+
+            const rec = { ...classified, label, gesture: committed };
+
+            if(label === 'L'){
+                handLeftState.gesture = committed;
+                handLeftState.center = classified.center;
+                handLeftState.size = classified.size;
+                handL.textContent = committed;
+                left = rec;
+            } else {
+                handRightState.gesture = committed;
+                handRightState.center = classified.center;
+                handRightState.size = classified.size;
+                handR.textContent = committed;
+                right = rec;
+            }
+
+            // Draw skeleton overlay on preview
+            const color = label === 'L' ? '#9ad8ff' : '#ffd27a';
+            try{
+                drawConnectors(previewCtx, lm, window.HAND_CONNECTIONS, {color, lineWidth: 2});
+                drawLandmarks(previewCtx, lm, {color:'#fff', lineWidth: 1, radius: 2});
+            }catch(e){}
+        }
+
+        // No hands → reset
+        if(hands.length === 0){
+            handL.textContent = '—';
+            handR.textContent = '—';
+            handDual.textContent = '待机';
+            statusEl.textContent = '未检测到手 · 待机中';
+            statusEl.style.color = '#777';
+            cameraState.isFist = false;
+            cameraState.isOpen = false;
+            cameraState.gesture = 'IDLE';
+            cameraState.targetRadius = CONFIG.defaultDistance;
+            cameraState.yawIntent *= 0.6;
+            cameraState.pitchIntent *= 0.6;
+            cameraState.handRotation = 0;
+            previewCtx.restore();
+            return;
+        }
+
+        // --- Build camera intent from primary hand ---
+        const primary = left || right;
+        if(primary){
+            // Map hand center to [-1,1] intent
+            // Mirror x so right-hand→turn-right feels natural
+            const yawInt = (0.5 - primary.center.x) * 2.0;
+            const pitchInt = (primary.center.y - 0.5) * 2.0;
+            // Apply smoothing
+            cameraState.yawIntent   += (yawInt   - cameraState.yawIntent)   * 0.22;
+            cameraState.pitchIntent += (pitchInt - cameraState.pitchIntent) * 0.22;
+
+            // Roll from wrist→middleBase
+            const lm = hands[0];
+            const w = lm[0], mb = lm[9];
+            const dx = mb.x - w.x;
+            cameraState.handRotation = -dx * 5.0;
+        }
+
+        // Dual-hand logic
+        if(left && right){
+            const dual = classifyDual(left, right);
+            handDual.textContent = dual;
+
+            if(dual === 'CLAP' && cameraState.gesture !== 'BURST'){
+                cameraState.gesture = 'BURST';
+                burstLevel = 1.0;
+                playSfx('BURST');
+            } else if(dual === 'V_SPREAD' && cameraState.gesture !== 'V_BURST'){
+                cameraState.gesture = 'V_BURST';
+                burstLevel = 0.9;
+                pulseLevel = 0.8;
+                playSfx('V_BURST');
+            } else if(dual === 'PRAYER'){
+                if(cameraState.gesture !== 'FOCUS'){
+                    cameraState.gesture = 'FOCUS';
+                    pulseLevel = 0.8;
+                    playSfx('FOCUS');
+                }
+                cameraState.targetRadius = CONFIG.defaultDistance * 0.75;
+            } else if(dual === 'ROTATE'){
+                if(cameraState.gesture !== 'PRAYER_ROTATE'){
+                    cameraState.gesture = 'PRAYER_ROTATE';
+                    playSfx('PRAYER_ROTATE');
+                }
+                // rotate faster via boost
+                cameraState.yawIntent += (left.center.x - right.center.x) * 0.6;
+                cameraState.pitchIntent += (left.center.y - right.center.y) * 0.4;
+                cameraState.targetRadius = CONFIG.defaultDistance;
+            } else if(dual === 'DUAL_OPEN'){
+                cameraState.gesture = 'DUAL_OPEN';
+                cameraState.targetRadius = Math.max(CONFIG.minDistance*1.2, CONFIG.defaultDistance*1.8);
+            } else {
+                // still allow single-hand behavior below
+                applySingleHand(primary, left, right);
+            }
+        } else {
+            handDual.textContent = '单手模式';
+            applySingleHand(primary, left, right);
+        }
+
+        // One-shot gesture SFX (state transitions)
+        const newG = cameraState.gesture;
+        if(newG !== cameraState.gesturePrev){
+            if(newG === 'OK'){ pulseLevel = 0.9; playSfx('OK'); }
+            else if(newG === 'PEACE'){ applyPalette((currentPalette+1) % SUN_COLORS.length); playSfx('COLOR'); }
+            else if(newG === 'THUMB'){ cameraState.targetRadius = CONFIG.defaultDistance; playSfx('THUMB'); }
+            else if(newG === 'FIST'){ playSfx('ZOOM_OUT'); }
+            else if(newG === 'OPEN_PUSH'){ playSfx('ZOOM_IN'); }
+            else if(newG === 'PINCH'){ playSfx('PINCH_ZOOM'); }
+            else if(newG === 'OPEN_PULL'){ playSfx('SINGULARITY'); }
+        }
+        cameraState.gesturePrev = newG;
+
+        // Update status text
+        const label = describeGesture(newG);
+        statusEl.textContent = label;
+        statusEl.style.color = colorFor(newG);
+
+        previewCtx.restore();
+    }
+
+    function applySingleHand(primary, left, right){
+        // Detect push/pull via size delta on primary hand
+        if(!primary){ cameraState.gesture = 'IDLE'; return; }
+        const s = primary.size;
+        const h = primary.label === 'L' ? handLeftState : handRightState;
+        const prevS = h._emaSize ?? s;
+        h._emaSize = prevS * 0.7 + s * 0.3;
+        const dSize = h._emaSize - prevS;
+
+        let g = primary.gesture;
+        if(g === 'FIST'){
+            cameraState.isFist = true;
+            cameraState.isOpen = false;
+            cameraState.gesture = 'FIST';
+        } else if(g === 'OPEN'){
+            cameraState.isOpen = true;
+            cameraState.isFist = false;
+            if(dSize > 0.012) cameraState.gesture = 'OPEN_PUSH';
+            else if(dSize < -0.012) cameraState.gesture = 'OPEN_PULL';
+            else cameraState.gesture = 'OPEN_HOLD';
+        } else if(g === 'PINCH'){
+            cameraState.isFist = false;
+            cameraState.isOpen = false;
+            // pinch size inversely proportional to zoom: smaller pinch -> closer
+            const pinchDist = primary.thumbIndexDist || 0.1;
+            // Map [0.05..0.35] -> [minDistance*1.2, maxDistance]
+            const t = Math.max(0, Math.min(1, (pinchDist - 0.05) / 0.3));
+            cameraState.targetRadius = CONFIG.minDistance * 1.2 + t * (CONFIG.maxDistance - CONFIG.minDistance * 1.2);
+            cameraState.gesture = 'PINCH';
+        } else if(g === 'OK'){
+            cameraState.isFist = false;
+            cameraState.isOpen = false;
+            cameraState.gesture = 'OK';
+        } else if(g === 'PEACE'){
+            cameraState.gesture = 'PEACE';
+        } else if(g === 'THUMB'){
+            cameraState.gesture = 'THUMB';
+        } else {
+            cameraState.isFist = false;
+            cameraState.isOpen = false;
+            cameraState.gesture = 'IDLE';
+        }
+    }
+
+    function describeGesture(g){
+        switch(g){
+            case 'FIST': return '✊ 握拳 · 宇宙加速中';
+            case 'OPEN_PUSH': return '✋ 张开 · 进入超空间';
+            case 'OPEN_PULL': return '🫷 后拉 · 奇点坍缩';
+            case 'OPEN_HOLD': return '✋ 张开 · 稳定悬浮';
+            case 'OK': return '👌 OK · 能量脉冲';
+            case 'PEACE': return '✌️ 剪刀手 · 核心变色';
+            case 'THUMB': return '👍 点赞 · 回正归位';
+            case 'PINCH': return '🤏 捏合 · 精准缩放';
+            case 'BURST': return '👏 爆发 · 宇宙大爆炸！';
+            case 'V_BURST': return '🤲 V展开 · 双环爆发！';
+            case 'FOCUS': return '🙏 聚焦 · 对称聚焦';
+            case 'PRAYER_ROTATE': return '🔄 双手旋转 · 轨道加速';
+            case 'DUAL_OPEN': return '🤲 双掌 · 星系拉伸';
+            default: return '🤚 自由漂浮 · 旋转探索';
+        }
+    }
+    function colorFor(g){
+        if(g==='FIST') return '#ff6b6b';
+        if(g==='OPEN_PUSH') return '#44ff44';
+        if(g==='OPEN_PULL') return '#b066ff';
+        if(g==='OK') return '#ffd27a';
+        if(g==='PEACE') return '#b066ff';
+        if(g==='THUMB') return '#9ad8ff';
+        if(g==='PINCH') return '#ff8a3c';
+        if(g==='BURST') return '#ffffff';
+        if(g==='V_BURST') return '#ffd27a';
+        if(g==='FOCUS') return '#00ffcc';
+        if(g==='PRAYER_ROTATE') return '#ffaa00';
+        if(g==='OPEN_HOLD') return '#00ffcc';
+        return '#aaa';
+    }
+
+    /* ============================================================
+     * MEDIAPIPE INIT
+     * ============================================================ */
+    function initMediaPipe(){
+        const videoElement = document.getElementById('input-video');
+        if(!window.Hands || !window.Camera){
+            loadingEl.innerHTML = 'MediaPipe 资源加载失败，请检查网络。';
+            return;
+        }
+
+        const hands = new window.Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+        hands.setOptions({
+            maxNumHands: 2,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+        });
+        hands.onResults(onResults);
+
+        const cameraUtils = new window.Camera(videoElement, {
+            onFrame: async () => {
+                try { await hands.send({image: videoElement}); }
+                catch(e){}
+            },
+            width: 640, height: 480
+        });
+        cameraUtils.start()
+            .then(()=>{ loadingEl.style.display = 'none'; })
+            .catch(err=>{
+                loadingEl.innerHTML = '摄像头启动失败: ' + err;
+            });
+        previewCanvas.width = 200;
+        previewCanvas.height = 145;
+    }
+
+    /* ============================================================
+     * START / AUDIO HOOKS
+     * ============================================================ */
+    btnBgm.addEventListener('click', ()=>{
+        resumeAudio();
+        if(audioState.bgmEnabled){
+            stopBGM();
+            audioState.bgmEnabled = false;
+            btnBgm.textContent = '🔊 BGM 关';
+            btnBgm.classList.remove('on');
+        } else {
+            startBGM();
+            audioState.bgmEnabled = true;
+            btnBgm.textContent = '🔊 BGM 开';
+            btnBgm.classList.add('on');
+        }
+    });
+    btnSfx.addEventListener('click', ()=>{
+        audioState.sfxEnabled = !audioState.sfxEnabled;
+        btnSfx.textContent = audioState.sfxEnabled ? '🔔 音效 开' : '🔕 音效 关';
+        btnSfx.classList.toggle('on', audioState.sfxEnabled);
+    });
+    // 音量滑条控制
+    volSlider.addEventListener('input', ()=>{
+        audioState.volume = volSlider.value / 100;
+        if(audioState.bgmAudio){
+            audioState.bgmAudio.volume = audioState.volume;
+        }
+    });
+    btnEngage.addEventListener('click', ()=>{
+        startOverlay.classList.add('hide');
+        loadingEl.textContent = '正在连接神经网络...';
+        resumeAudio();
+        setTimeout(()=>{
+            startBGM();
+            audioState.bgmEnabled = true;
+            btnBgm.textContent = '🔊 BGM 开';
+            btnBgm.classList.add('on');
+        }, 100);
+        setTimeout(initMediaPipe, 400);
+    });
+
+    // Start render loop immediately
+    initThree();
+    applyPalette(0);
+    animate();
+
+    // Pre-init audio context (needs user gesture; started on ENGAGE click)
+    const initAudioOnAny = () => {
+        resumeAudio();
+        document.removeEventListener('pointerdown', initAudioOnAny);
+        document.removeEventListener('keydown', initAudioOnAny);
+    };
+    document.addEventListener('pointerdown', initAudioOnAny);
+    document.addEventListener('keydown', initAudioOnAny);
+
+    </script>
+</body>
+</html>
